@@ -1,0 +1,20 @@
+# Servidor (produção): uma imagem com front + API.
+#
+#   docker compose -f docker-compose.prod.yml up -d
+#
+# Se a imagem kanban:1.0.0 já existir (ex.: importada com docker load),
+# ela é usada direto; senão, é buildada a partir do Dockerfile da raiz.
+name: kanban-prod
+
+services:
+  kanban:
+    image: kanban:${KANBAN_VERSAO:-1.0.0}
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${KANBAN_PORTA:-8080}:3000"   # acesse em http://<servidor>:8080
+    volumes:
+      - kanban-dados:/data             # banco SQLite + fotos de perfil
+
+volumes:
+  kanban-dados:

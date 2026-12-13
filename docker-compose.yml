@@ -1,0 +1,38 @@
+# Ambiente de desenvolvimento: o código é montado nos containers,
+# então qualquer alteração recarrega sozinha (Vite HMR / node --watch).
+name: kanban
+
+services:
+  api:
+    build: ./api
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: 3000
+      DB_PATH: /data/kanban.db
+    volumes:
+      - ./api:/app
+      - /app/node_modules          # mantém o node_modules do container
+      - api-data:/data             # banco SQLite persistente
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  web:
+    build: ./web
+    ports:
+      - "5173:5173"
+    environment:
+      API_URL: http://api:3000     # usado pelo proxy do Vite
+    volumes:
+      - ./web:/app
+      - /app/node_modules
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  api-data:
