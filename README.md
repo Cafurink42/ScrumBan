@@ -1,182 +1,296 @@
-# Gestor de Tarefas (Kanban) — Aula React + Forms
+# Kanban — Gestor de Tarefas
+
+Aplicação de Kanban com sprints, tarefas, comentários e histórico de alterações.
+
+| Parte  | Tecnologias                                          | Porta (dev) |
+| ------ | ---------------------------------------------------- | ----------- |
+| `api/` | Node.js 22, Express 5, SQLite (`better-sqlite3`)     | 3000        |
+| `web/` | React 19, Vite, Tailwind, shadcn/ui                  | 5173        |
 
 ```
-react-forms/
-├── api/   Node + Express + SQLite (better-sqlite3)
-└── web/   React + Vite + Tailwind + shadcn/ui (JavaScript)
+kanban/
+├── api/                      API + banco SQLite
+├── web/                      Front-end React
+├── Dockerfile                Imagem de PRODUÇÃO (front + API juntos)
+├── docker-compose.yml        Ambiente de DESENVOLVIMENTO com Docker
+├── docker-compose.prod.yml   Subida em PRODUÇÃO (servidor)
+└── Makefile                  Atalhos (Linux/macOS)
 ```
 
-## Rodando com Docker (recomendado)
+## Sumário
+
+1. [Rodar em desenvolvimento](#1-rodar-em-desenvolvimento)
+2. [Limpar o banco de dados](#2-limpar-o-banco-de-dados)
+3. [Gerar a imagem e subir no servidor (produção)](#3-gerar-a-imagem-e-subir-no-servidor-produção)
+4. [Operação no dia a dia](#4-operação-no-dia-a-dia)
+5. [Problemas comuns](#5-problemas-comuns)
+6. [Referência rápida](#6-referência-rápida)
+
+---
+
+## 1. Rodar em desenvolvimento
+
+### Requisitos
+
+- [Node.js](https://nodejs.org) **22 LTS ou mais novo**
+- Não é preciso instalar Python nem Visual Studio Build Tools: o arquivo `api/.npmrc` faz o npm usar o binário pronto do `better-sqlite3`.
+
+### Passo a passo (Windows, Linux e macOS)
+
+São **dois terminais**, um para a API e outro para o front.
+
+**Terminal 1 — API** (porta 3000)
 
 ```bash
-make up        # builda e sobe tudo → http://localhost:5173
-make logs      # acompanha os logs
-make down      # para (o banco continua no volume)
-make help      # lista todos os comandos
-```
-
-- O código é montado nos containers: editar arquivos recarrega o front (HMR) e a API (`node --watch`).
-- Na primeira subida o banco é criado e populado automaticamente.
-- **Login de exemplo:** `ana@exemplo.com` (ou `bruno`, `carla`, `diego`) — senha `123456`.
-- `make seed` recria os dados de exemplo; `make reset-db` apaga o banco e começa do zero.
-- Instalou uma dependência nova? Rode `make rebuild`.
-
-## Rodando sem Docker
-
-```bash
-# API (porta 3000)
 cd api
-npm install
-npm run seed   # cria kanban.db com dados de exemplo
-npm run dev
-
-# Front (porta 5173) — /api é redirecionado para a porta 3000 pelo proxy do Vite
-cd web
-npm install
+npm ci
+npm run seed     # só na primeira vez: cria o banco com dados de exemplo
 npm run dev
 ```
 
-**No Windows** os comandos são os mesmos (PowerShell, dois terminais), só que sem o `make`.
-Use Node 22 LTS ou mais novo. O arquivo `api/.npmrc` faz o npm usar o binário pronto do
-`better-sqlite3`, então não é preciso instalar Python nem Visual Studio Build Tools.
-O `npm run seed` apaga e recria tudo: rode só na primeira vez.
-
-## Produção (servidor)
-
-O `Dockerfile` da raiz gera **uma única imagem** com o front compilado e a API: o Express
-entrega o React e responde a `/api` na mesma porta. Diferenças em relação ao ambiente de dev:
-sem código montado, sem `--watch`, sem seed automático (o banco começa vazio e o primeiro
-usuário se cadastra em `/cadastro`).
+**Terminal 2 — Front** (porta 5173)
 
 ```bash
-# 1) Na sua máquina (Windows ou Linux): gerar a imagem e exportar
+cd web
+npm ci
+npm run dev
+```
+
+Abra **http://localhost:5173**. O front envia tudo que começa com `/api` para a porta 3000 (proxy do Vite).
+
+**Login de exemplo:** `ana@exemplo.com` (ou `bruno`, `carla`, `diego`) — senha `123456`.
+
+> **Atenção:** `npm run seed` **apaga e recria** todos os dados. Rode só na primeira vez, ou quando quiser voltar ao estado de exemplo.
+
+> **Prompt de Comando (cmd) do Windows:** não use `;` para juntar comandos. Rode um por linha ou use `&&`. O `;` só funciona no PowerShell.
+
+### Alternativa: desenvolvimento com Docker
+
+Sobe API e front em containers, com o código montado: ao salvar um arquivo, o front (HMR) e a API (`node --watch`) recarregam sozinhos.
+
+```bash
+docker compose up -d --build     # ou: make up
+```
+
+- Front: http://localhost:5173 · API: http://localhost:3000/api/health
+- Na primeira subida o banco é criado e populado automaticamente (mesmo login de exemplo acima).
+- Logs: `docker compose logs -f` · Parar: `docker compose down` (o banco continua no volume).
+- Instalou uma dependência nova? Rode `docker compose build --no-cache` e depois `docker compose up -d --renew-anon-volumes`.
+
+> No Windows, se o projeto estiver numa pasta `C:\...`, o recarregamento automático dentro do container pode não funcionar. Mantenha o projeto dentro do WSL2 ou rode sem Docker (seção acima).
+
+---
+
+## 2. Limpar o banco de dados
+
+O banco é o arquivo `api/kanban.db`. Se ele não existir, a API cria as tabelas vazias ao subir.
+
+**Windows (cmd)** — pare a API com `Ctrl+C` e, dentro de `api`:
+
+```bat
+del kanban.db kanban.db-shm kanban.db-wal
+rmdir /s /q uploads
+npm run dev
+```
+
+**Linux / macOS:**
+
+```bash
+rm -rf kanban.db* uploads
+npm run dev
+```
+
+Isso apaga também as fotos de perfil (`uploads`). Não rode o `npm run seed` depois, ou os usuários de exemplo voltam. Com o banco vazio, crie o seu usuário em **http://localhost:5173/cadastro**.
+
+**Com Docker (desenvolvimento):** `docker compose down -v && docker compose up -d` (apaga o volume e recria com o seed).
+
+---
+
+## 3. Gerar a imagem e subir no servidor (produção)
+
+A imagem de produção é **uma só**: o Express entrega o front já compilado e responde a `/api` na mesma porta. Nenhum IP ou endereço fica gravado na imagem — o front usa caminhos relativos —, então a mesma imagem funciona em qualquer servidor.
+
+Diferenças em relação ao desenvolvimento: sem código montado, sem `--watch` e **sem seed automático**. O banco começa vazio e o primeiro usuário é criado em `/cadastro`.
+
+### Requisitos
+
+- **Máquina de build:** Docker (no Windows, Docker Desktop em execução).
+- **Servidor:** Docker com Docker Compose v2.
+
+### 3.1 Gerar a imagem (máquina de build)
+
+Na raiz do projeto (onde está o `Dockerfile`):
+
+```bash
 docker build -t kanban:1.0.0 .
 docker save -o kanban-1.0.0.tar kanban:1.0.0
+```
 
-# 2) Copiar kanban-1.0.0.tar e docker-compose.prod.yml para o servidor, e lá:
+O `docker save` gera o arquivo `kanban-1.0.0.tar`, que é a imagem pronta para levar ao servidor.
+
+> Se o servidor for ARM (ex.: Raspberry Pi), gere com
+> `docker buildx build --platform linux/arm64 -t kanban:1.0.0 --load .`
+
+### 3.2 Preparar a porta (arquivo `.env`)
+
+Por padrão a aplicação é publicada na porta **8080**. Para usar outra, crie um arquivo chamado `.env` ao lado do `docker-compose.prod.yml`:
+
+```
+KANBAN_PORTA=5173
+```
+
+> No Windows, confira se o arquivo não foi salvo como `.env.txt` (rode `dir /a`).
+
+### 3.3 Levar os arquivos ao servidor
+
+Copie para uma mesma pasta do servidor:
+
+- `kanban-1.0.0.tar`
+- `docker-compose.prod.yml`
+- `.env` (se criou)
+
+Com SSH:
+
+```bash
+scp kanban-1.0.0.tar docker-compose.prod.yml .env usuario@IP_DO_SERVIDOR:~/kanban/
+```
+
+> Se houver um registry Docker interno, dá para trocar o `save`/`load` por `docker tag` + `docker push` / `docker pull`.
+
+### 3.4 Subir no servidor
+
+**A ordem importa: primeiro `load`, depois `up`.**
+
+```bash
 docker load -i kanban-1.0.0.tar
-docker compose -f docker-compose.prod.yml up -d      # http://<servidor>:8080
+docker compose -f docker-compose.prod.yml up -d
+docker compose -f docker-compose.prod.yml ps
 ```
 
-- Porta e versão podem ser trocadas por variáveis: `KANBAN_PORTA=80 KANBAN_VERSAO=1.0.1 docker compose ...`
-- Banco e fotos ficam no volume `kanban-prod_kanban-dados`; `docker compose down` **não** apaga os dados (`down -v` apaga).
-- Nova versão: build com outra tag, `docker load` no servidor e `KANBAN_VERSAO=<nova> docker compose -f docker-compose.prod.yml up -d`.
-- Backup: `make prod-backup` (usa a API de backup do SQLite; não copie o `.db` com o sistema rodando).
-- Com registry interno, troque o `save`/`load` por `docker tag` + `docker push` / `docker pull`.
-- O servidor é ARM? Gere com `docker buildx build --platform linux/arm64 -t kanban:1.0.0 --load .`
+Em cerca de 10 segundos o container deve aparecer como **`healthy`**.
 
-## Front-end
+### 3.5 Acessar
 
-### Rotas (React Router)
+Abra `http://IP_DO_SERVIDOR:PORTA/cadastro` (de qualquer máquina da rede) e crie o primeiro usuário. Exemplo: `http://192.168.0.30:5173/cadastro`.
 
-| Rota                   | Página           | O que faz                                                        |
-| ---------------------- | ---------------- | ---------------------------------------------------------------- |
-| `/login`               | `Login`          | Entrar (pública)                                                 |
-| `/cadastro`            | `Cadastro`       | Criar conta e já entrar (pública)                                |
-| `/`                    | `Home`           | Quadro Kanban filtrado pela sprint (abre na ativa), busca e responsável (na URL) |
-| `/tarefas/nova`        | `NovaTarefa`     | Cria tarefa (`?status=sprint` já abre na coluna escolhida)       |
-| `/tarefas/:id`         | `TarefaDetalhes` | Detalhes, troca de status, histórico, exclusão e comentários     |
-| `/tarefas/:id/editar`  | `EditarTarefa`   | Edita a tarefa                                                   |
-| `/sprints/nova`        | `NovaSprint`     | **Esqueleto** da criação de sprint (exercício da aula)           |
-| `/usuarios`            | `Usuarios`       | Lista de usuários                                                |
-| `*`                    | `NaoEncontrado`  | 404                                                              |
+Teste rápido no próprio servidor: `curl http://localhost:PORTA/api/health` deve responder `{"ok":true}`.
 
-Todas as rotas, exceto login e cadastro, ficam dentro de `<RotaProtegida>`: sem login,
-o usuário vai para `/login` e, depois de entrar, volta para a página que tentou abrir.
+### 3.6 Liberar a porta no firewall
 
-### Estrutura de `web/src`
+Se o sistema abre no servidor mas não nas outras máquinas, libere a porta:
 
-```
-lib/api.js               cliente HTTP (fetch) — envia o token e trata erros/401
-lib/token.js             guarda o token de login no localStorage
-lib/constants.js         colunas e prioridades
-contexts/AuthProvider    usuário logado + entrar / cadastrar / sair
-hooks/useAuth.js         acessa o contexto acima
-hooks/useUsuarios.js     lista de usuários (select de responsável, filtro)
-hooks/useSprints.js      lista de sprints + sprint ativa
-hooks/useTarefa.js       carrega uma tarefa pelo id
-components/Rotas.jsx     <RotaProtegida> e <RotaPublica>
-components/TaskForm.jsx  formulário controlado (criar/editar) com validação
-components/CommentForm   formulário controlado de comentário
-components/TaskHistory   botão + painel lateral com o histórico da tarefa
-components/Kanban*.jsx   quadro, colunas e cards (arrastar e soltar nativo do HTML)
-components/sprint/       ESQUELETO: SprintFields, BacklogPicker, SprintResumo
-pages/                   uma página por rota (inclui Login e Cadastro)
+**Windows** (PowerShell como administrador):
+
+```powershell
+New-NetFirewallRule -DisplayName "Kanban 5173" -Direction Inbound -Protocol TCP -LocalPort 5173 -Action Allow
 ```
 
-### Conceitos de formulário usados
+**Linux (ufw):**
 
-- Inputs **controlados** (`value` + `onChange`) e um único `handleChange` usando o `name` do campo
-- Select do shadcn controlado (`value` + `onValueChange`), com valor "sentinela" para "sem responsável"
-- Validação no cliente, com erro por campo (`aria-invalid`) que some quando o campo é corrigido
-- Erros vindos da API (ex.: email duplicado → 409) mostrados no próprio formulário
-- Estado `enviando` para desabilitar o botão durante o envio
-- O mesmo formulário serve para criar e editar (`valoresIniciais` + `key` para reiniciar o estado)
-- Atualização otimista ao mover um card (volta ao estado anterior se a API falhar)
+```bash
+sudo ufw allow 5173/tcp
+```
 
-## Exercício: tela "Nova sprint"
+---
 
-`web/src/pages/NovaSprint.jsx` e `web/src/components/sprint/*` têm só a estrutura visual
-(sem estado, sem chamadas à API). O roteiro está nos comentários `TODO (aula)`:
+## 4. Operação no dia a dia
 
-1. Estado do formulário (`useState`) e campos controlados
-2. Buscar o backlog: `api.tarefas.listar({ status: 'backlog' })`
-3. Validação no front (nome, datas, fim ≥ início)
-4. Criar o service `api.sprints.criar` em `lib/api.js` → `POST /api/sprints`
-5. Enviar, tratar "enviando" e erros da API (ex.: 409 — período conflita com outra sprint)
-6. Navegar para `/?sprint=<id>` após criar
-7. Resumo com valores derivados (duração, total e prioridades das tarefas escolhidas).
-   O **esforço da sprint já vem pronto** no `<SprintResumo>` (via `lib/esforco.js`): basta passar
-   `tarefasSelecionadas`. O service `api.sprints.listar` também já existe.
+Todos os comandos abaixo rodam no servidor, na pasta do `docker-compose.prod.yml`.
 
-## Regras de sprint
+| O que fazer              | Comando                                                       |
+| ------------------------ | ------------------------------------------------------------- |
+| Ver o status             | `docker compose -f docker-compose.prod.yml ps`                |
+| Ver os logs              | `docker compose -f docker-compose.prod.yml logs -f`           |
+| Parar (mantém os dados)  | `docker compose -f docker-compose.prod.yml down`              |
+| Subir de novo            | `docker compose -f docker-compose.prod.yml up -d`             |
 
-- Uma sprint vai de `data_inicio` até `data_fim` (inclusive) e **não pode ter dias em comum** com outra.
-- Situação calculada pela data de hoje: `planejada`, `ativa` ou `encerrada`.
-- **Tarefa no Backlog nunca tem sprint.** Ao entrar numa sprint ela sai do Backlog (vai para
-  "Sprint"); ao voltar para o Backlog ela sai da sprint.
-- No quadro, com uma sprint selecionada, a API devolve **só as tarefas dela + o Backlog completo**.
-  Mover um card do Backlog com uma sprint selecionada coloca a tarefa nessa sprint.
-- **Esforço:** cada tarefa tem um esforço estimado de `1, 2, 4, 6 ou 8` pontos (ou vazio = não estimado).
-  O esforço da sprint é a soma das tarefas dela: a API devolve `esforco_total`, `esforco_concluido`
-  e `tarefas_sem_estimativa`, e o quadro recalcula o progresso na hora quando um card é movido.
-- A listagem do quadro não traz os comentários (só `total_comentarios`), para ficar mais leve.
-- Entradas e saídas de sprint aparecem no histórico da tarefa.
+O container usa `restart: unless-stopped`: volta sozinho quando o Docker ou o servidor reinicia. No Docker Desktop (Windows), ative a opção de iniciar o Docker junto com o Windows.
 
-## API
+### Onde ficam os dados
 
-Autenticação por token: `POST /api/auth/login` devolve `{ token, usuario }` e as demais
-rotas exigem o header `Authorization: Bearer <token>`. As senhas são guardadas com hash
-(`scrypt`). Quem cria tarefas e comentários é sempre o usuário do token.
+O banco SQLite e as fotos de perfil ficam no volume Docker **`kanban-prod_kanban-dados`**, montado em `/data` no container.
 
-| Método | Rota                                   | Corpo                                                     |
-| ------ | -------------------------------------- | --------------------------------------------------------- |
-| POST   | `/api/auth/cadastro`                   | `{ nome, email, senha }` → `{ token, usuario }`           |
-| POST   | `/api/auth/login`                      | `{ email, senha }` → `{ token, usuario }`                 |
-| GET    | `/api/auth/eu`                         | usuário do token                                          |
-| POST   | `/api/auth/logout`                     |                                                           |
-| GET    | `/api/usuarios`                        |                                                           |
-| GET    | `/api/tarefas?sprint_id=&status=&responsavel_id=` | com `sprint_id`: tarefas da sprint + Backlog completo |
-| GET    | `/api/tarefas/:id`                     |                                                           |
-| GET    | `/api/tarefas/:id/historico`           | log de eventos, do mais recente ao mais antigo            |
-| POST   | `/api/tarefas`                         | `{ titulo, descricao, prioridade, esforco, status, responsavel_id, sprint_id }` |
-| PUT    | `/api/tarefas/:id`                     | qualquer campo acima                                      |
-| PATCH  | `/api/tarefas/:id/status`              | `{ status, sprint_id? }` — mover entre colunas            |
-| DELETE | `/api/tarefas/:id`                     |                                                           |
-| GET    | `/api/tarefas/:id/comentarios`         |                                                           |
-| POST   | `/api/tarefas/:id/comentarios`         | `{ texto }`                                               |
-| DELETE | `/api/comentarios/:id`                 | só o autor pode excluir                                   |
-| GET    | `/api/sprints?situacao=`               | lista (com `situacao`, `total_tarefas`, `tarefas_concluidas`) |
-| GET    | `/api/sprints/ativa`                   | sprint de hoje (404 se não houver)                        |
-| GET    | `/api/sprints/:id`                     | sprint + tarefas resumidas                                |
-| POST   | `/api/sprints`                         | `{ nome, objetivo, data_inicio, data_fim, tarefa_ids }`   |
-| PUT    | `/api/sprints/:id`                     | `{ nome, objetivo, data_inicio, data_fim }`               |
-| DELETE | `/api/sprints/:id`                     | tarefas não concluídas voltam ao Backlog                  |
-| POST   | `/api/sprints/:id/tarefas`             | `{ tarefa_ids }` — adiciona tarefas                       |
-| DELETE | `/api/sprints/:id/tarefas/:tarefaId`   | tira a tarefa da sprint (volta ao Backlog)                |
+- `down` e `up` **não** apagam os dados.
+- `down -v` **apaga o volume e todos os dados**. Não use sem fazer backup.
+- O volume precisa ficar em disco local do servidor (o SQLite usa modo WAL e não funciona bem em compartilhamento de rede).
 
-- **status:** `backlog`, `sprint`, `em_andamento`, `testes`, `concluido`
-- **prioridade:** `baixa`, `media`, `alta`, `urgente`
-- **esforco:** `1`, `2`, `4`, `6`, `8` ou `null` (não estimado)
-- **histórico (`tarefa_eventos`):** `criada`, `editada` (com o que mudou), `status`,
-  `comentario_adicionado`, `comentario_removido`, `sprint` — sempre com o usuário e a data
+### Atualizar para uma nova versão
+
+1. Na máquina de build, gere a imagem com **outra tag** e exporte:
+
+   ```bash
+   docker build -t kanban:1.0.1 .
+   docker save -o kanban-1.0.1.tar kanban:1.0.1
+   ```
+
+2. Copie o `.tar` para o servidor e carregue:
+
+   ```bash
+   docker load -i kanban-1.0.1.tar
+   ```
+
+3. Acrescente ao `.env` a versão a usar e suba de novo:
+
+   ```
+   KANBAN_PORTA=5173
+   KANBAN_VERSAO=1.0.1
+   ```
+
+   ```bash
+   docker compose -f docker-compose.prod.yml up -d
+   ```
+
+Os dados continuam no volume. Para voltar à versão anterior, ajuste `KANBAN_VERSAO` e rode o `up -d` novamente.
+
+### Backup do banco
+
+Não copie o arquivo `.db` com o sistema rodando: use o backup do próprio SQLite. Os dois primeiros comandos geram o arquivo e o copiam para a pasta atual; o terceiro remove a cópia temporária de dentro do container.
+
+```bash
+docker compose -f docker-compose.prod.yml exec kanban node -e "require('better-sqlite3')('/data/kanban.db').backup('/data/backup.db').then(() => process.exit(0))"
+docker cp kanban-prod-kanban-1:/data/backup.db ./backup.db
+docker compose -f docker-compose.prod.yml exec kanban rm /data/backup.db
+```
+
+O nome do container (`kanban-prod-kanban-1`) pode ser confirmado com `docker ps`. Em Linux/macOS existe o atalho `make prod-backup`, que já nomeia o arquivo com data e hora.
+
+---
+
+## 5. Problemas comuns
+
+| Sintoma | Causa e solução |
+| ------- | --------------- |
+| `Unknown command: "ci;"` no Windows | Você está no Prompt de Comando (cmd), onde `;` não separa comandos. Rode um comando por linha ou use `&&`. |
+| `npm ci` falha citando `node-gyp` ou Python | O `api/.npmrc` não está na pasta. Ele deve conter `ignore-scripts=true`. |
+| `pull access denied for kanban` | A imagem ainda não foi carregada no servidor. Rode `docker load -i kanban-1.0.0.tar` **antes** do `up -d`. |
+| `failed to read dockerfile` ao subir no servidor | Mesma causa da linha acima: sem a imagem carregada, o Compose tenta buildar. No servidor não há `Dockerfile`. |
+| A porta continua 8080 | O `.env` não foi lido. Verifique o nome (`.env`, sem `.txt`) e se está na mesma pasta do `docker-compose.prod.yml`. |
+| Abre no servidor, mas não nas outras máquinas | Firewall bloqueando a porta. Veja a seção 3.6. |
+| `port is already allocated` | Outro programa usa a porta. Troque `KANBAN_PORTA` no `.env` ou pare o outro programa. |
+| Container não fica `healthy` | Veja `docker compose -f docker-compose.prod.yml logs`. |
+| Depois de limpar o banco o navegador pede login | Normal: a sessão antiga não existe mais. Cadastre-se em `/cadastro`. |
+
+---
+
+## 6. Referência rápida
+
+### Variáveis de ambiente da API
+
+| Variável     | Padrão (dev)       | Em produção (imagem) | Função                                              |
+| ------------ | ------------------ | -------------------- | --------------------------------------------------- |
+| `PORT`       | `3000`             | `3000`               | Porta da API dentro do container                    |
+| `DB_PATH`    | `api/kanban.db`    | `/data/kanban.db`    | Caminho do arquivo SQLite (as fotos ficam ao lado, em `uploads/`) |
+| `STATIC_DIR` | (vazio)            | `/app/public`        | Pasta do front compilado. Vazia em dev, quando o Vite serve o front |
+
+### Variáveis do `docker-compose.prod.yml` (arquivo `.env`)
+
+| Variável        | Padrão  | Função                           |
+| --------------- | ------- | -------------------------------- |
+| `KANBAN_PORTA`  | `8080`  | Porta publicada no servidor      |
+| `KANBAN_VERSAO` | `1.0.0` | Tag da imagem `kanban:<versão>`  |
+
+### Pontos de atenção de segurança
+
+- O cadastro (`/cadastro`) é **aberto**: qualquer pessoa que alcance o servidor na rede pode criar uma conta.
+- O acesso é por **HTTP**, sem criptografia. Use apenas em rede interna confiável, ou coloque um proxy reverso com HTTPS na frente.
+- A sprint ativa é calculada com a data em UTC (`date('now')` do SQLite), então a virada de uma sprint para a próxima acontece às 21h no horário de Brasília.
