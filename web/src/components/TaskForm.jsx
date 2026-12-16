@@ -19,7 +19,7 @@ import { formatarDia } from '@/lib/format'
 const VALORES_PADRAO = {
   titulo: '',
   descricao: '',
-  prioridade: 'media',
+  prioridade: 'baixa',
   esforco: '', // '' = não estimado
   status: 'backlog',
   responsavel_id: '', // '' = sem responsável
@@ -39,8 +39,8 @@ function validar(valores) {
   else if (titulo.length < 3) erros.titulo = 'O título precisa ter pelo menos 3 caracteres.'
   else if (titulo.length > 100) erros.titulo = 'O título pode ter no máximo 100 caracteres.'
 
-  if (valores.descricao.length > 1000) {
-    erros.descricao = 'A descrição pode ter no máximo 1000 caracteres.'
+  if (valores.descricao.length > 3000) {
+    erros.descricao = 'A descrição pode ter no máximo 3000 caracteres.'
   }
 
   return erros
@@ -141,7 +141,7 @@ export default function TaskForm({ valoresIniciais, onSubmit, onCancel, textoBot
         <div className="flex justify-between">
           <ErroCampo id="descricao-erro">{erros.descricao}</ErroCampo>
           <span className="ml-auto text-xs text-muted-foreground">
-            {valores.descricao.length}/1000
+            {valores.descricao.length}/3000
           </span>
         </div>
       </div>
